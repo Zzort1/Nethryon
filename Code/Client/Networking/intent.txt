@@ -1,0 +1,1 @@
+// client net adapter (Mirror/NGO/Photon)

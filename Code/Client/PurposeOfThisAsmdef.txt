@@ -1,0 +1,11 @@
+Purpose: Unity-facing glue (MonoBehaviours, components, VFX hooks).
+
+Name: Riviana.Client
+
+Root Namespace: Riviana.Client
+
+No Engine References: leave unchecked (needs UnityEngine).
+
+References: Riviana.Domain, Riviana.Systems
+
+Packages: Leave Override References off; packages (URP, Cinemachine, Input System) come in automatically.

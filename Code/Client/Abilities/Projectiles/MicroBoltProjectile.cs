@@ -1,0 +1,229 @@
+using Unity.Netcode;
+using UnityEngine;
+using Riviana.Client.AI;
+using Riviana.Domain;
+
+namespace Riviana.Client
+{
+    public sealed class MicroBoltProjectile : NetworkBehaviour
+    {
+        [Header("Motion")]
+        public float speed = 50f;
+        public float maxDistance = 30f;
+        public float groundOffset = 1.0f;
+        public float groundProbeHeight = 50f;
+        public LayerMask groundMask = ~0;
+        public float hitRadius = 0.35f;
+        public LayerMask enemyLayer;
+        public float _maxLife = 3f;
+
+        [Header("Damage payload")]
+        public AbilityConfig ability;
+        public CombatSnapshot attackerSnapshot;
+        public Component attacker;
+        public ulong attackerClientId = ulong.MaxValue;
+
+        [Header("Detonation")]
+        public string debuffId = "spark_of_chaos";
+        public float detonationRadius = 10f;
+        public float detonationDamageMultiplier = 2.5f;
+        public float heavyDotDurationSeconds = 6f;
+        public float heavyDotTickInterval = 1f;
+        public float heavyDotTickDamageMultiplier = 0.55f;
+
+        [Header("FX")]
+        public GameObject impactVfx;
+        public float orbDetonationRadius = 3f;
+
+        private Vector3 _direction;
+        private Vector3 _startPos;
+        private float _life;
+        private bool _initialized;
+
+        private void Awake()
+        {
+            if (groundMask.value == 0 || groundMask.value == ~0)
+            {
+                int terrainMask = LayerMask.GetMask("Terrain");
+                if (terrainMask != 0)
+                    groundMask = terrainMask;
+            }
+        }
+
+        public void Initialize(
+            Vector3 directionFlat,
+            Component attackerRef,
+            ulong ownerClientId,
+            AbilityConfig cfg,
+            CombatSnapshot snapshot)
+        {
+            _direction = directionFlat;
+            _direction.y = 0f;
+            if (_direction.sqrMagnitude < 0.0001f)
+                _direction = transform.forward;
+            _direction.Normalize();
+
+            _startPos = transform.position;
+            attacker = attackerRef;
+            attackerClientId = ownerClientId;
+            ability = cfg;
+            attackerSnapshot = snapshot;
+            _initialized = true;
+        }
+
+        public override void OnNetworkSpawn()
+        {
+            base.OnNetworkSpawn();
+
+            if (!_initialized)
+            {
+                _direction = transform.forward;
+                _direction.y = 0f;
+                if (_direction.sqrMagnitude < 0.0001f)
+                    _direction = Vector3.forward;
+                _direction.Normalize();
+                _startPos = transform.position;
+            }
+        }
+
+        private void Update()
+        {
+            if (!IsServer) return;
+
+            _life += Time.deltaTime;
+            if (_life > _maxLife)
+            {
+                DespawnSelf();
+                return;
+            }
+
+            float traveledSqr = (transform.position - _startPos).sqrMagnitude;
+            if (traveledSqr >= maxDistance * maxDistance)
+            {
+                DespawnSelf();
+                return;
+            }
+
+            Vector3 next = transform.position + _direction * (speed * Time.deltaTime);
+            transform.position = AdjustToGround(next);
+            transform.forward = Vector3.Lerp(transform.forward, _direction, 0.4f);
+
+            if (TryDetonateOrb())
+                return;
+
+            if (TryHitEnemy(out var target))
+                HandleEnemyHit(target);
+        }
+
+        private bool TryDetonateOrb()
+        {
+            Collider[] hits = Physics.OverlapSphere(transform.position, orbDetonationRadius, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var orb = hits[i].GetComponentInParent<SparkOfChaosProjectile>();
+                if (orb == null) continue;
+
+                orb.TriggerDetonation();
+                if (impactVfx != null)
+                    Instantiate(impactVfx, transform.position, Quaternion.identity);
+
+                DespawnSelf();
+                return true;
+            }
+
+            return false;
+        }
+
+        private Vector3 AdjustToGround(Vector3 pos)
+        {
+            Vector3 rayStart = pos + Vector3.up * groundProbeHeight;
+            if (Physics.Raycast(rayStart, Vector3.down, out var hit, groundProbeHeight * 2f, groundMask))
+                return hit.point + Vector3.up * groundOffset;
+
+            return pos;
+        }
+
+        private bool TryHitEnemy(out Transform target)
+        {
+            target = null;
+            Collider[] hits = Physics.OverlapSphere(transform.position, hitRadius, enemyLayer, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var hp = hits[i].GetComponentInParent<Health>();
+                if (hp == null || hp.IsDead) continue;
+
+                var enemyInit = hits[i].GetComponentInParent<EnemyInit>();
+                if (enemyInit == null) continue;
+
+                target = enemyInit.transform;
+                return true;
+            }
+
+            return false;
+        }
+
+        private void HandleEnemyHit(Transform target)
+        {
+            var enemyInit = target.GetComponentInParent<EnemyInit>();
+            var health = target.GetComponentInParent<Health>();
+            if (enemyInit == null || health == null) return;
+
+            bool detonated = false;
+            if (!string.IsNullOrWhiteSpace(debuffId) && health.TryGetStatusEffect(debuffId, out _))
+            {
+                detonated = true;
+                health.ServerRemoveStatusEffect(debuffId);
+
+                SparkOfChaosDamage.ApplyDetonation(
+                    target.position,
+                    detonationRadius,
+                    enemyLayer,
+                    ability,
+                    attackerSnapshot,
+                    attacker,
+                    attackerClientId,
+                    debuffId,
+                    heavyDotDurationSeconds,
+                    heavyDotTickInterval,
+                    heavyDotTickDamageMultiplier,
+                    detonationDamageMultiplier);
+            }
+            else
+            {
+                DamageResult baseResult;
+                try
+                {
+                    baseResult = CombatMath.ComputeDamage(attackerSnapshot, enemyInit.Snapshot, ability);
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogError($"[MicroBolt] ComputeDamage failed: {ex}");
+                    baseResult = new DamageResult { finalDamage = 1f, isCrit = false };
+                }
+
+                float finalDamage = Mathf.Max(0.01f, baseResult.finalDamage);
+                health.ApplyDamageDetailed(finalDamage, baseResult.isCrit, transform.position, attackerClientId);
+
+                var enemyAgent = target.GetComponentInParent<EnemyAgent>();
+                if (enemyAgent != null && attacker != null)
+                    enemyAgent.OnDamagedBy(attacker.transform);
+            }
+
+            if (impactVfx != null)
+                Instantiate(impactVfx, transform.position, Quaternion.identity);
+
+            if (detonated)
+                DespawnSelf();
+            else
+                DespawnSelf();
+        }
+
+        private void DespawnSelf()
+        {
+            if (IsServer && NetworkObject != null && NetworkObject.IsSpawned)
+                NetworkObject.Despawn(true);
+            else
+                Destroy(gameObject);
+        }
+    }
+}

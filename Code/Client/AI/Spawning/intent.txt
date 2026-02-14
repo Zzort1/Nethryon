@@ -1,0 +1,1 @@
+This spawning of enemies into client is temp - in future will be contorlled by server entirely

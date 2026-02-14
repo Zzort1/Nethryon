@@ -1,0 +1,29 @@
+{
+    "name": "Riviana.Client",
+    "rootNamespace": "Riviana.Client",
+    "references": [
+        "Riviana.Domain",
+        "Riviana.Systems",
+        "Unity.InputSystem",
+        "Unity.Mathematics",
+        "Riviana.Input",
+        "Unity.TextMeshPro",
+        "Cinemachine",
+        "Unity.Netcode.Runtime",
+        "Unity.Networking.Transport",
+        "Unity.Collections",
+        "Unity.AI.Navigation",
+        "Unity.Animation.Rigging",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

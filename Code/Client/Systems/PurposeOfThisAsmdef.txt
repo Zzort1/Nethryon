@@ -1,0 +1,13 @@
+Purpose: Shared systems that may reuse Domain (e.g., combat calc, item rules).
+
+Name: Riviana.Systems
+
+Root Namespace: Riviana.Systems
+
+No Engine References:
+
+If these are also pure logic → ✅
+
+If they touch Unity (e.g., Physics math helpers) → leave unchecked.
+
+References: Riviana.Domain

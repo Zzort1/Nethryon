@@ -1,0 +1,17 @@
+Purpose: Pure gameplay logic (no Unity types).
+
+Name: Riviana.Domain
+
+Root Namespace: Riviana.Domain
+
+No Engine References: ✅ (enforces no using UnityEngine;)
+
+References: (none)
+
+Inspector checklist
+
+ No Engine References
+
+ Test Assemblies
+
+Include Platforms: (All)
